@@ -1,0 +1,13 @@
+{
+  "writer": "0.10.2",
+  "default_voice": "technical",
+  "voices": {
+    "CONTRIBUTING.md": "developer",
+    ".github/**/*.md": "developer",
+    "scripts/**/*.md": "developer",
+    "docs/development.md": "developer"
+  },
+  "include": [
+    "**/*.md"
+  ]
+}

@@ -1,0 +1,144 @@
+name: Updater
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+concurrency:
+  group: updater-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUSTDOCFLAGS: "-D warnings"
+
+jobs:
+  repository:
+    name: Documentation and source export
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check documentation, licenses and repository links
+        run: python3 -IB scripts/check_docs.py
+      - name: Test the export and its verifier
+        run: |
+          python3 -IB -m unittest discover -s tests -v
+          python3 -IB scripts/check_export.py
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
+
+  test:
+    name: Library (${{ matrix.os }})
+    needs: repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the toolchain
+        run: rustup show active-toolchain
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Build the library
+        run: cargo build --locked --all-features
+      - name: Test the default features
+        run: cargo test --locked
+      - name: Test all features for this platform
+        run: cargo test --locked --all-features
+      - name: Check every target with Clippy
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Check the API documentation
+        run: cargo doc --locked --all-features --no-deps
+      - name: Run the staging example
+        run: cargo run --locked --example stage
+
+  minimum:
+    name: Minimum Rust version
+    needs: repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test with Rust 1.85.0
+        run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          cargo +1.85.0 test --all-features --locked
+
+  appimage:
+    name: AppImage install, restore and confirmation
+    needs: repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Squashfs tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y squashfs-tools
+      - name: Verify the Type 2 runtime and run the extraction test
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          export APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime-x86_64"
+          curl --fail --location --proto '=https' --proto-redir '=https' \
+            --retry 2 --max-time 90 --output "$APPIMAGE_RUNTIME" \
+            https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $APPIMAGE_RUNTIME" | sha256sum --check
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          cargo test --locked --all-features --test runtime -- --ignored --exact round_trip \
+            | tee "$RUNNER_TEMP/runtime.log"
+          grep -Fx 'test round_trip ... ok' "$RUNNER_TEMP/runtime.log"
+
+  dependencies:
+    name: cargo-deny
+    needs: repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check sources, licenses, advisories and version constraints
+        run: |
+          cargo install cargo-deny --version =0.20.2 --locked
+          cargo deny --locked check sources licenses
+          cargo deny --locked check advisories bans
+
+  checks:
+    name: Updater checks
+    if: always() && github.event.repository.visibility == 'public'
+    needs: [repository, test, minimum, appimage, dependencies]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os
+          results = json.loads(os.environ["RESULTS"])
+          if set(results) != {"repository", "test", "minimum", "appimage", "dependencies"}:
+              raise SystemExit("Expected all five checks")
+          for job, details in results.items():
+              if details["result"] != "success":
+                  raise SystemExit(f"{job} ended with {details['result']}")
+          PY
