@@ -1,16 +1,10 @@
 # Third-party software
 
-The [Apache License 2.0](../LICENSE) covers the updater source. Cargo
-resolves the dependencies listed below from crates.io. The repository
-contains their versions and archive checksums in [Cargo.lock](../Cargo.lock).
-Each package carries its own license.
+The [Apache License 2.0](../LICENSE) covers the updater source. Cargo resolves the dependencies listed below from crates.io. The repository contains their versions and archive checksums in [Cargo.lock](../Cargo.lock). Each package carries its own license.
 
 ## Rust dependencies
 
-The library uses `sha2` to measure files and `rustix` for Linux file
-operations when the `appimage` feature is enabled. The table includes
-indirect dependencies and packages for other target platforms. License
-expressions come from the manifests of the locked archives.
+The library uses `sha2` to measure files and `rustix` for Linux file operations when the `appimage` feature is enabled. The table includes indirect dependencies and packages for other target platforms. License expressions come from the manifests of the locked archives.
 
 | Crate | Version | Declared license |
 | --- | --- | --- |
@@ -31,21 +25,10 @@ expressions come from the manifests of the locked archives.
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
 
-When packaging an application, check the exact dependencies and target
-features in its build. Include the licenses and notices required by the
-components the application distributes.
+When packaging an application, check the exact dependencies and target features in its build. Include the licenses and notices required by the components the application distributes.
 
 ## Test tools
 
-The [AppImage runtime test](../tests/runtime.rs) uses
-[Type 2 runtime release 20251108](https://github.com/AppImage/type2-runtime/releases/tag/20251108)
-to launch two temporary images. It checks the runtime digest first, then
-builds each image with `mksquashfs` from
-[Squashfs tools](https://github.com/plougher/squashfs-tools).
-Developers obtain those tools separately. Neither tool is in the
-[application export](source.md).
+The [AppImage runtime test](../tests/runtime.rs) uses [Type 2 runtime release 20251108](https://github.com/AppImage/type2-runtime/releases/tag/20251108) to launch two temporary images. It checks the runtime digest first, then builds each image with `mksquashfs` from [Squashfs tools](https://github.com/plougher/squashfs-tools). Developers obtain those tools separately. Neither tool is in the [application export](source.md).
 
-The [writing workflow](../.github/workflows/writing.yml) uses
-[6529 Writer](https://github.com/6529-Collections/6529-writer).
-[Cargo Deny](https://embarkstudios.github.io/cargo-deny/) checks dependency
-sources, licenses and advisories.
+The [writing workflow](../.github/workflows/writing.yml) uses [6529 Writer](https://github.com/6529-Collections/6529-writer). [Cargo Deny](https://embarkstudios.github.io/cargo-deny/) checks dependency sources, licenses and advisories.
