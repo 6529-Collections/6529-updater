@@ -1,7 +1,7 @@
 # 6529bot reads the pull request's base commit.
 # Match the Writer release and Markdown voices in .6529-writer.json.
 version: 1
-enabled: false
+enabled: true
 
 reviewKinds:
   allowed:
@@ -20,7 +20,7 @@ reviewKinds:
   followup: [followup, language]
 
 commands:
-  enabled: false
+  enabled: true
 
 limits:
   maxJobsPerDelivery: 10
