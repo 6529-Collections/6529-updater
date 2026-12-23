@@ -13,10 +13,28 @@ Give the updater version or commit, operating system, architecture and package f
 3. Run the [development checks](docs/development.md). For changes to `appimage`, run the Linux cases and identify which runtime modes you tested. List any checks you left for CI.
 4. Update the relevant guide and run `6529-writer check`. Use the [6529 Writer guide](https://github.com/6529-Collections/6529-writer/tree/v0.10.2/guide) and the voices in [.6529-writer.json](.6529-writer.json).
 5. Sign off your own commits with `git commit --signoff` under the [Developer Certificate of Origin](https://developercertificate.org/).
-6. Open a pull request. Explain the effect on existing applications, address feedback and check the results on the latest commit. A member of the 6529 maintainers team merges through the pull request.
+6. Open a pull request. Explain the effect on existing applications, address feedback and check the results on the latest commit.
 
 ## Review compatibility
 
 Changes to any of the [eight exported files](docs/source.md) change the receipt that applications review. Explain changes to the API, Rust version, features, dependencies, filenames and recovery behavior. Include an upgrade test that starts with an interrupted update from the previous version.
 
 When changing a published version of the library, update the version and lockfile together. Each application reviews and adopts the new source separately. Do not include application release records, signing material or internal test logs in this repository.
+
+## How we review a pull request
+
+For pull requests from external contributors’ forks, GitHub waits for a maintainer to approve the workflow run.
+
+GitHub requires three checks on the latest revision.
+
+| Check | What it verifies |
+| --- | --- |
+| `DCO` | Each commit carries its author’s sign-off. |
+| [`writing`](.github/workflows/writing.yml) | 6529 Writer checks the Markdown files. |
+| [`Updater checks`](.github/workflows/ci.yml) | The library builds and passes its tests on Linux, macOS and Windows. CI also checks the source export, minimum Rust version, AppImage recovery and dependencies. |
+
+If `Updater checks` fails, open the **Updater** workflow and find the first job that failed. The [development guide](docs/development.md) explains how to run the checks locally. If you need help, include the command, test name and platform. Remove personal paths, credentials and signed links from log excerpts.
+
+6529bot can leave advisory comments on pull requests from trusted contributors. Check whether each comment still applies to your latest commit. If you disagree, explain why and point to the relevant code or test.
+
+Resolve open review threads and bring your branch up to date with `main`. A member of `6529-maintainers` can then squash and merge the pull request.
