@@ -1,48 +1,40 @@
 # 6529 Updater
 
-6529 Updater is a Rust library for verifying software updates. An application
-selects a package from a signed release list it trusts. The library writes
-the package to a new file, reads it back and checks its size and SHA-256
-digest against the selected entry.
+We built 6529 Updater so 6529 Validator, 6529 AI and 6529 Desktop can share the same update infrastructure. It lets us implement and test best practices for package verification and recovery in one Rust library. We plan to roll it out to all three applications over the next couple of releases.
 
-While the package downloads, the publisher can withdraw the release or the
-application can start work that a restart would interrupt. For a Linux
-AppImage, `install_if` lets the application check the release policy and its
-workload again immediately before the file exchange.
+Any Rust application can use the library directly. Applications written in other languages can use it through an adapter you build around the Rust API. You can keep your own signing keys, release format and download servers.
 
-For a user-owned x86-64 AppImage, the replacement takes the original path
-while the running process continues to use the old image. The next launch
-uses the replacement. The application can restore the previous image if
-the new version fails its health checks and the earlier version remains
-eligible.
+## What the library provides
 
-## What the library checks
+The core library runs on Linux, macOS and Windows. Your application verifies the publisher’s signature on a release list and decides which versions to accept. The library checks that the file on disk matches the package your application selected.
 
-| Operation | What the library does | What the application decides |
-| --- | --- | --- |
-| Select a package | Returns a match only when exactly one entry qualifies. | Which release list to trust and which entries fit the machine. |
-| Prepare the file | Checks the length, syncs the file and verifies its contents on readback. | Where to download it and how much storage to allow. |
-| Check a Debian package | Reads the package name, architecture and version from control fields. | Which values to accept and how to run the installer. |
-| Replace an AppImage | Checks both files, exchanges their names and verifies the result. | Whether the release is still eligible and when to restart. |
-| Recover an AppImage | Checks the installed and saved copies before restoring the earlier one. | Whether the earlier version is still allowed and can read the current data. |
+| Operation | What the library does |
+| --- | --- |
+| Select a package | Returns a package only when exactly one entry matches your criteria. |
+| Stage a download | Writes the download to a new file and rejects missing or extra bytes. |
+| Verify the file on disk | Syncs the file, reads it back and checks its size and SHA-256 digest against the release entry. You can also check an existing file. |
+| Read Debian package metadata | Extracts the package name, architecture and version from the control fields for your application to check. |
 
-Applications verify signatures, enforce release policy and decide when an
-update has succeeded. This repository contains the shared library, its tests
-and tools for copying a reviewed revision into an application.
+## Installation and recovery
+
+On Linux, the optional `appimage` feature can replace a user-owned x86-64 Type 2 AppImage while the application keeps running. The next launch uses the new version.
+
+The library keeps the previous image. After an interruption, your application can check which version is in place. If the new version fails its health checks, your application can restore the previous image after confirming that your release policy still allows it.
+
+Your application decides when to install or restart. For example, a validator can finish signing a vote before it restarts. The `install_if` callback lets it check for a new signing duty or a withdrawn release immediately before the library exchanges the files.
+
+For Windows, macOS and Debian packages, your application supplies the installer and handles recovery.
 
 ## Try it
 
-With [Rustup](https://rustup.rs/) installed, run these commands from the
-repository root. The repository selects Rust 1.96.0.
+With [Rustup](https://rustup.rs/) installed, run these commands from the repository root. The repository selects Rust 1.96.0.
 
 ```sh
 cargo test --locked
 cargo run --locked --example stage
 ```
 
-The [example](examples/stage.rs) stages a small local file twice. The
-second copy has one extra byte. The program prints both results and
-removes its temporary files.
+The [example](examples/stage.rs) stages a small local file twice. The second copy has one extra byte. The program prints both results and removes its temporary files.
 
 ```text
 Exact package accepted: true
@@ -51,27 +43,17 @@ Package with an extra byte accepted: false
 
 ## Use the library
 
-The crate builds from source. Its [manifest](Cargo.toml) sets
-`publish = false`. Use a local Cargo path dependency or copy the source
-into an application.
+The crate builds from source. Its [manifest](Cargo.toml) sets `publish = false`. Use a local Cargo path dependency or copy the source into an application.
 
-- [Check and stage a package](docs/integration.md) covers the Rust API and
-  what to do when a check fails.
-- [Replace or recover an AppImage](docs/appimage.md) follows one installation
-  through an interruption, a restart and a rollback.
-- [Pin the source in an application](docs/source.md) explains how to review
-  an export and compare it with a specific commit.
-- [Build and test](docs/development.md) covers portable checks, Linux tests
-  and the two ways to run the AppImage fixture.
+- [Check and stage a package](docs/integration.md) covers the Rust API and what to do when a check fails.
+- [Replace or recover an AppImage](docs/appimage.md) follows one installation through an interruption, a restart and a rollback.
+- [Pin the source in an application](docs/source.md) explains how to review an export and compare it with a specific commit.
+- [Build and test](docs/development.md) covers portable checks, Linux tests and the two ways to run the AppImage fixture.
 
 ## Contribute
 
-See [Contributing](CONTRIBUTING.md) for pull requests and
-[Security](SECURITY.md) to report a concern to the maintainers in confidence.
+See [Contributing](CONTRIBUTING.md) for pull requests and [Security](SECURITY.md) to report a concern to the maintainers in confidence.
 
 ## License and version
 
-This repository contains `updater-6529` version `0.1.0` under the
-[Apache License 2.0](LICENSE). The [change log](CHANGELOG.md) describes
-this version. See [NOTICE](NOTICE) and the
-[third-party inventory](docs/third-party.md) for attribution.
+The [Apache License 2.0](LICENSE) covers `updater-6529` [version 0.1.0](CHANGELOG.md). See [NOTICE](NOTICE) and the [third-party inventory](docs/third-party.md) for attribution.
