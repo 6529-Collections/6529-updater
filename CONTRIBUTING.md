@@ -11,13 +11,15 @@ Give the updater version or commit, operating system, architecture and package f
 1. Start from `main`. Keep a change to the shared library separate from a change to an application’s release policy.
 2. Add a test that shows the problem and verifies the proposed behavior. For a file operation, check the contents left on disk after success, failure and a retry. Use disposable directories.
 3. Run the [development checks](docs/development.md). For changes to `appimage`, run the Linux cases and identify which runtime modes you tested. List any checks you left for CI.
-4. Update the relevant guide and run `6529-writer check`. Use the [6529 Writer guide](https://github.com/6529-Collections/6529-writer/tree/v0.10.2/guide) and the voices in [.6529-writer.json](.6529-writer.json).
+4. Update each guide that describes the behavior you changed. Run `6529-writer check`. Use the [6529 Writer guide](https://github.com/6529-Collections/6529-writer/tree/v0.10.2/guide) and the voices in [.6529-writer.json](.6529-writer.json).
 5. Sign off your own commits with `git commit --signoff` under the [Developer Certificate of Origin](https://developercertificate.org/).
 6. Open a pull request. Explain the effect on existing applications, address feedback and check the results on the latest commit.
 
 ## Review compatibility
 
-Changes to any of the [eight exported files](docs/source.md) change the receipt that applications review. Explain changes to the API, Rust version, features, dependencies, filenames and recovery behavior. Include an upgrade test that starts with an interrupted update from the previous version.
+When you [export the library](docs/source.md#read-the-receipts), `snapshot.py` writes a SHA-256 digest for each file listed in [`verify.py`](verify.py) to `SOURCE.sha256`. Compare `SOURCE.sha256` across versions to see which files changed.
+
+Explain how your change affects the API, Rust version, features, dependencies, filenames and recovery behavior. Include an upgrade test that starts with an interrupted update from the previous version.
 
 When changing a published version of the library, update the version and lockfile together. Each application reviews and adopts the new source separately. Do not include application release records, signing material or internal test logs in this repository.
 
@@ -35,6 +37,6 @@ GitHub requires three checks on the latest revision.
 
 If `Updater checks` fails, open the **Updater** workflow and find the first job that failed. The [development guide](docs/development.md) explains how to run the checks locally. If you need help, include the command, test name and platform. Remove personal paths, credentials and signed links from log excerpts.
 
-6529bot can leave advisory comments on pull requests from trusted contributors. Check whether each comment still applies to your latest commit. If you disagree, explain why and point to the relevant code or test.
+Members of `6529-Collections` and people with at least write access to this repository can request a [6529bot review](.github/6529bot.yml). The bot skips automatic reviews on drafts. Its comments are advisory. Check each one against your latest commit. If you disagree, cite the code or test that supports your answer.
 
 Resolve open review threads and bring your branch up to date with `main`. A member of `6529-maintainers` can then squash and merge the pull request.
