@@ -2,6 +2,31 @@
 
 An update can stop between any two file operations. A useful change explains which files the next attempt finds and how the application can decide what to do with them.
 
+## Contributing inference
+
+Start with [`tests/appimage.rs`](tests/appimage.rs).
+
+### Check what happens when a local update stops
+
+Use a temporary directory and disposable test files. Trace one installation step, such
+as replacing an AppImage. Predict which file you expect to find if the operation stops
+before that step and after it. Compare the prediction with a local test.
+
+Record the operating system, initial files, interruption point, files left behind and
+result of a second attempt. Include a successful update for comparison. Keep installed
+applications, release keys and public update feeds out of the test.
+
+You can give an AI agent this starting prompt.
+
+> Check whether a user can recover after a local update stops. Identify the relevant
+> source and one counterexample to try. Give me a plan, the expected result and what
+> remains unverified. Use only public material. Do not post, push or take any live
+> action.
+
+Check each suggestion yourself. Share one reproducible example with the revision you
+checked and what you ruled out. Combine duplicate findings before submitting a report.
+Use [SECURITY.md](SECURITY.md) for sensitive reports.
+
 ## Report a problem
 
 Give the updater version or commit, operating system, architecture and package format. Explain what happened, what you expected and whether a retry changed the result. Use an example with made-up files. For a security concern, follow the [security reporting process](SECURITY.md).
