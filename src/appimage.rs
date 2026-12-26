@@ -22,6 +22,15 @@ const PREVIOUS: &str = "previous";
 const RETAINED: [&str; 3] = ["retained-1", "retained-2", "retained-3"];
 const FULL: &str = "Three older copies remain. Keep a working backup and use the manual download.";
 
+/// Whether an `exchange-<before>-<after>` file still belongs to the installed
+/// image. A name that does not record two releases keeps counting, as before.
+fn counts_exchange(name: &str, live: &str) -> bool {
+    match name["exchange-".len()..].split_once('-') {
+        Some((before, after)) => live == before || live == after,
+        None => true,
+    }
+}
+
 fn ensure(ok: bool, message: &'static str) -> io::Result<()> {
     if ok {
         Ok(())
@@ -245,11 +254,25 @@ impl AppImage {
     // leaves either the original pair intact or B here for promotion.
     fn recovery_names(&self) -> io::Result<Vec<String>> {
         let mut names = Vec::new();
+        let mut live = None;
         for entry in rustix::fs::Dir::read_from(&self.slot)? {
             let entry = entry?;
             let Ok(name) = entry.file_name().to_str() else {
                 continue;
             };
+            if name.starts_with("exchange-") {
+                // An exchange still belongs to the installed image while that
+                // image is one of the two releases in its name. Any other
+                // exchange file is left from an abandoned replacement. Keep it
+                // on disk, but do not count it against the recovery limit.
+                let live = match &live {
+                    Some(live) => live,
+                    None => live.insert(crate::measure(image(&self.dir, self.name.as_ref())?)?.1),
+                };
+                if !counts_exchange(name, live) {
+                    continue;
+                }
+            }
             if name.starts_with("exchange-") || RETAINED.contains(&name) {
                 names.push(name.to_owned());
                 ensure(names.len() <= RETAINED.len() + 1, FULL)?;
