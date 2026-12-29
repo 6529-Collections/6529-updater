@@ -20,6 +20,8 @@ const DIR: OFlags = OFlags::DIRECTORY
     .union(OFlags::NOFOLLOW);
 const PREVIOUS: &str = "previous";
 const RETAINED: [&str; 3] = ["retained-1", "retained-2", "retained-3"];
+// Three older copies, the previous version and one exchange file.
+const MAX_RECOVERY_FILES: usize = RETAINED.len() + 2;
 const FULL: &str = "Three older copies remain. Keep a working backup and use the manual download.";
 
 // Allow the last retained copy beside one abandoned exchange. Count every
@@ -275,7 +277,7 @@ impl AppImage {
             };
             if name.starts_with("exchange-") || RETAINED.contains(&name) {
                 names.push(name.to_owned());
-                ensure(names.len() <= RETAINED.len() + 1, FULL)?;
+                ensure(names.len() <= MAX_RECOVERY_FILES, FULL)?;
             }
         }
         Ok(names)
@@ -283,7 +285,13 @@ impl AppImage {
 
     fn resume(&self) -> io::Result<()> {
         let mut pending = self.recovery_names()?;
+        // After archiving the last previous copy, its replacement still
+        // has an exchange name. Accept a fifth name only to finish that move.
+        let finishing = pending.len() == MAX_RECOVERY_FILES;
         pending.retain(|n| n.starts_with("exchange-"));
+        if finishing {
+            ensure(pending.len() == 2 && !self.occupied()?, FULL)?;
+        }
         if pending.is_empty() {
             return Ok(());
         }
@@ -308,6 +316,8 @@ impl AppImage {
         }
         if let Some(name) = found {
             self.promote(&name)?;
+        } else if finishing {
+            return Err(io::Error::other(FULL));
         }
         Ok(())
     }

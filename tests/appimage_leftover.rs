@@ -272,3 +272,47 @@ fn the_last_exchange_can_resume_beside_an_abandoned_one() {
     assert_eq!(fs::read(slot.join("retained-3")).unwrap(), later[0].bytes);
     assert_eq!(c.names().len(), 5);
 }
+
+#[test]
+fn last_slot_reopens_on_both_sides_of_archive_then_rolls_back() {
+    for archived in [false, true] {
+        let a = Release::new(b"A");
+        let b = Release::new(b"B");
+        let bad = Release::new(b"C");
+        let c = Case::new(&a);
+        let abandoned = abandoned_replacement(&c, &a, &b, &bad);
+        let later: Vec<_> = (0..4).map(|n| Release::new(&[b'G', n])).collect();
+        assert_eq!(unconfirmed_chain(&c, &b, &later[..2]), 2);
+        let slot = c.slot();
+        let pending = slot.join(format!("exchange-{}-{}", later[1].sha256, later[2].sha256));
+        fs::rename(&c.app, &pending).unwrap();
+        fs::write(&c.app, &later[2].bytes).unwrap();
+        fs::set_permissions(&c.app, Permissions::from_mode(0o700)).unwrap();
+        if archived {
+            fs::rename(slot.join("previous"), slot.join("retained-3")).unwrap();
+            // Five names alone do not prove that the last move can finish.
+            let unknown = slot.join("exchange-unknown-entry");
+            fs::rename(&pending, &unknown).unwrap();
+            assert!(AppImage::open(&c.app).is_err());
+            assert!(!slot.join("previous").exists());
+            fs::rename(&unknown, &pending).unwrap();
+        }
+        for _ in 0..3 {
+            let app = AppImage::open(&c.app).unwrap();
+            assert!(app.can_restore(later[2].record(), later[1].record()));
+            assert_eq!(fs::read(&abandoned).unwrap(), bad.bytes);
+            assert_eq!(fs::read(slot.join("retained-3")).unwrap(), later[0].bytes);
+            assert!(!pending.exists());
+            assert_eq!(c.names().len(), 5);
+        }
+        let app = AppImage::open(&c.app).unwrap();
+        app.restore(later[2].record(), later[1].record()).unwrap();
+        app.confirm(later[1].record(), later[2].record()).unwrap();
+        drop(app);
+        assert_eq!(unconfirmed_chain(&c, &later[1], &later[3..]), 1);
+        assert!(AppImage::open(&c.app)
+            .unwrap()
+            .can_restore(later[3].record(), later[1].record()));
+        assert_eq!(fs::read(&abandoned).unwrap(), bad.bytes);
+    }
+}
