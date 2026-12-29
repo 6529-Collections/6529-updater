@@ -20,7 +20,32 @@ const DIR: OFlags = OFlags::DIRECTORY
     .union(OFlags::NOFOLLOW);
 const PREVIOUS: &str = "previous";
 const RETAINED: [&str; 3] = ["retained-1", "retained-2", "retained-3"];
+// Three older copies, the previous version and one exchange file.
+const MAX_RECOVERY_FILES: usize = RETAINED.len() + 2;
 const FULL: &str = "Three older copies remain. Keep a working backup and use the manual download.";
+
+// Allow the last retained copy beside one abandoned exchange. Count every
+// file on reopen, including the one that a crash can leave mid-exchange.
+fn has_room(saved: &[String], before: &str, after: &str) -> bool {
+    if saved.len() < RETAINED.len() {
+        return true;
+    }
+    let mut exchanges = saved.iter().filter_map(|n| n.strip_prefix("exchange-"));
+    let Some((from, to)) = exchanges.next().and_then(|n| n.split_once('-')) else {
+        return false;
+    };
+    saved.len() == RETAINED.len()
+        && exchanges.next().is_none()
+        && from != to
+        && [from, to].iter().all(|&digest| {
+            digest != before
+                && digest != after
+                && digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+}
 
 fn ensure(ok: bool, message: &'static str) -> io::Result<()> {
     if ok {
@@ -252,7 +277,7 @@ impl AppImage {
             };
             if name.starts_with("exchange-") || RETAINED.contains(&name) {
                 names.push(name.to_owned());
-                ensure(names.len() <= RETAINED.len() + 1, FULL)?;
+                ensure(names.len() <= MAX_RECOVERY_FILES, FULL)?;
             }
         }
         Ok(names)
@@ -260,7 +285,13 @@ impl AppImage {
 
     fn resume(&self) -> io::Result<()> {
         let mut pending = self.recovery_names()?;
+        // After archiving the last previous copy, its replacement still
+        // has an exchange name. Accept a fifth name only to finish that move.
+        let finishing = pending.len() == MAX_RECOVERY_FILES;
         pending.retain(|n| n.starts_with("exchange-"));
+        if finishing {
+            ensure(pending.len() == 2 && !self.occupied()?, FULL)?;
+        }
         if pending.is_empty() {
             return Ok(());
         }
@@ -285,6 +316,8 @@ impl AppImage {
         }
         if let Some(name) = found {
             self.promote(&name)?;
+        } else if finishing {
+            return Err(io::Error::other(FULL));
         }
         Ok(())
     }
@@ -429,13 +462,16 @@ impl AppImage {
         }
         if superseded {
             let pending = format!("exchange-{}-{}", before.sha256, after.sha256);
-            let saved = self.recovery_names()?;
-            ensure(saved.len() <= RETAINED.len(), FULL)?;
-            if saved.contains(&pending) {
+            let mut saved = self.recovery_names()?;
+            // A retry reuses its file. Reserve space only once for this exchange.
+            let retry = saved.iter().position(|name| name == &pending);
+            if let Some(index) = retry {
+                saved.swap_remove(index);
+            }
+            ensure(has_room(&saved, before.sha256, after.sha256), FULL)?;
+            if retry.is_some() {
                 return self.exchange(before, after, permitted, Source::Retry);
             }
-            // A pending exchange also counts against the retention limit.
-            ensure(saved.len() < RETAINED.len(), FULL)?;
         }
         let source = download(source)?;
         // This scratch name can be a partial write from an interrupted attempt.
