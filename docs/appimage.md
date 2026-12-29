@@ -54,7 +54,7 @@ Installation can report success even if that last move is incomplete. Release th
 
 The library creates an owner-only directory beside the image. Its name starts with `.6529-update-` and ends with the SHA-256 digest of the filename. It can hold `previous` and three older copies, `retained-1` through `retained-3`.
 
-A pending exchange normally uses one of the three slots. With two older copies and one abandoned exchange, the library can still fill the third slot. The exchange name must contain two distinct lowercase SHA-256 digests. Neither digest may match the installed image or the proposed replacement. The library leaves that file in place. A retry of the same exchange reuses its file after checking the contents. The directory can hold at most four retained and exchange files in total, in addition to `previous` and temporary downloads.
+A pending exchange normally uses one of the three slots. With two older copies and one abandoned exchange, the library can still fill the third slot. The exchange name must contain two distinct lowercase SHA-256 digests. Neither digest can match the installed image or the proposed replacement. The library leaves that file in place. A retry of the same exchange reuses its file after checking the contents. The directory can hold at most four retained and exchange files in total, in addition to `previous` and temporary downloads.
 
 When a further exchange would exceed the limit, keep the working copies and use the manual installation path. `confirm` only retires a matching `previous` file.
 
