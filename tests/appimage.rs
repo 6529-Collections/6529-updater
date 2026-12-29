@@ -532,3 +532,83 @@ fn a_failed_postcheck_keeps_every_copy_and_verifies_the_retry() {
     assert!(app.can_restore(third, c.new_image()));
     assert_eq!(fs::read(slot.join("retained-1")).unwrap(), OLD);
 }
+
+#[test]
+fn linked_or_shared_downloads_are_refused_and_leave_the_install_alone() {
+    // A download reached through a symbolic link.
+    let c = Case::new();
+    let link = c.dir.join("linked download");
+    symlink(&c.download, &link).unwrap();
+    assert!(AppImage::open(&c.app)
+        .unwrap()
+        .install(&link, c.old(), c.new_image())
+        .is_err());
+    assert_eq!(fs::read(&c.app).unwrap(), OLD);
+    assert!(!c.slot().join("previous").exists());
+    assert_eq!(fs::read(&c.download).unwrap(), NEW);
+
+    // A download that shares its inode with another name.
+    let c = Case::new();
+    fs::hard_link(&c.download, c.dir.join("second name")).unwrap();
+    assert!(c.install().is_err());
+    assert_eq!(fs::read(&c.app).unwrap(), OLD);
+    assert!(!c.slot().join("previous").exists());
+    assert_eq!(fs::read(&c.download).unwrap(), NEW);
+
+    // A download that other users can write.
+    let c = Case::new();
+    fs::set_permissions(&c.download, Permissions::from_mode(0o664)).unwrap();
+    assert!(c.install().is_err());
+    assert_eq!(fs::read(&c.app).unwrap(), OLD);
+    assert!(!c.slot().join("previous").exists());
+    assert_eq!(fs::read(&c.download).unwrap(), NEW);
+
+    // The same download is accepted once it is private again.
+    fs::set_permissions(&c.download, Permissions::from_mode(0o600)).unwrap();
+    c.install().unwrap();
+    assert_eq!(fs::read(&c.app).unwrap(), NEW);
+    assert_eq!(fs::read(c.slot().join("previous")).unwrap(), OLD);
+}
+
+#[test]
+fn a_shared_or_linked_update_folder_is_refused() {
+    let c = Case::new();
+    drop(AppImage::open(&c.app).unwrap());
+    let slot = c.slot();
+
+    fs::set_permissions(&slot, Permissions::from_mode(0o755)).unwrap();
+    assert!(AppImage::open(&c.app).is_err());
+    fs::set_permissions(&slot, Permissions::from_mode(0o700)).unwrap();
+    drop(AppImage::open(&c.app).unwrap());
+
+    let elsewhere = c.dir.join("elsewhere");
+    fs::rename(&slot, &elsewhere).unwrap();
+    symlink(&elsewhere, &slot).unwrap();
+    assert!(AppImage::open(&c.app).is_err());
+    assert!(fs::read_dir(&elsewhere).unwrap().next().is_none());
+
+    fs::remove_file(&slot).unwrap();
+    fs::rename(&elsewhere, &slot).unwrap();
+    c.install().unwrap();
+    assert_eq!(fs::read(&c.app).unwrap(), NEW);
+    assert_eq!(fs::read(slot.join("previous")).unwrap(), OLD);
+}
+
+#[test]
+fn installed_images_with_unsafe_modes_are_refused() {
+    let c = Case::new();
+    for mode in [0o4755, 0o775, 0o644, 0o777] {
+        fs::set_permissions(&c.app, Permissions::from_mode(mode)).unwrap();
+        assert!(AppImage::inspect(&c.app).is_err(), "{mode:o}");
+        assert!(AppImage::open(&c.app).is_err(), "{mode:o}");
+        assert_eq!(fs::read(&c.app).unwrap(), OLD);
+        assert_eq!(
+            fs::metadata(&c.app).unwrap().permissions().mode() & 0o7777,
+            mode
+        );
+    }
+    fs::set_permissions(&c.app, Permissions::from_mode(0o755)).unwrap();
+    drop(AppImage::inspect(&c.app).unwrap());
+    c.install().unwrap();
+    assert_eq!(fs::read(&c.app).unwrap(), NEW);
+}
