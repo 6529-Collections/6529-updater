@@ -22,13 +22,27 @@ const PREVIOUS: &str = "previous";
 const RETAINED: [&str; 3] = ["retained-1", "retained-2", "retained-3"];
 const FULL: &str = "Three older copies remain. Keep a working backup and use the manual download.";
 
-/// Whether an `exchange-<before>-<after>` file still belongs to the installed
-/// image. A name that does not record two releases keeps counting, as before.
-fn counts_exchange(name: &str, live: &str) -> bool {
-    match name["exchange-".len()..].split_once('-') {
-        Some((before, after)) => live == before || live == after,
-        None => true,
+// Allow the last retained copy beside one abandoned exchange. Count every
+// file on reopen, including the one that a crash can leave mid-exchange.
+fn has_room(saved: &[String], before: &str, after: &str) -> bool {
+    if saved.len() < RETAINED.len() {
+        return true;
     }
+    let mut exchanges = saved.iter().filter_map(|n| n.strip_prefix("exchange-"));
+    let Some((from, to)) = exchanges.next().and_then(|n| n.split_once('-')) else {
+        return false;
+    };
+    saved.len() == RETAINED.len()
+        && exchanges.next().is_none()
+        && from != to
+        && [from, to].iter().all(|&digest| {
+            digest != before
+                && digest != after
+                && digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
 }
 
 fn ensure(ok: bool, message: &'static str) -> io::Result<()> {
@@ -254,25 +268,11 @@ impl AppImage {
     // leaves either the original pair intact or B here for promotion.
     fn recovery_names(&self) -> io::Result<Vec<String>> {
         let mut names = Vec::new();
-        let mut live = None;
         for entry in rustix::fs::Dir::read_from(&self.slot)? {
             let entry = entry?;
             let Ok(name) = entry.file_name().to_str() else {
                 continue;
             };
-            if name.starts_with("exchange-") {
-                // An exchange still belongs to the installed image while that
-                // image is one of the two releases in its name. Any other
-                // exchange file is left from an abandoned replacement. Keep it
-                // on disk, but do not count it against the recovery limit.
-                let live = match &live {
-                    Some(live) => live,
-                    None => live.insert(crate::measure(image(&self.dir, self.name.as_ref())?)?.1),
-                };
-                if !counts_exchange(name, live) {
-                    continue;
-                }
-            }
             if name.starts_with("exchange-") || RETAINED.contains(&name) {
                 names.push(name.to_owned());
                 ensure(names.len() <= RETAINED.len() + 1, FULL)?;
@@ -452,13 +452,16 @@ impl AppImage {
         }
         if superseded {
             let pending = format!("exchange-{}-{}", before.sha256, after.sha256);
-            let saved = self.recovery_names()?;
-            ensure(saved.len() <= RETAINED.len(), FULL)?;
-            if saved.contains(&pending) {
+            let mut saved = self.recovery_names()?;
+            // A retry reuses its file. Reserve space only once for this exchange.
+            let retry = saved.iter().position(|name| name == &pending);
+            if let Some(index) = retry {
+                saved.swap_remove(index);
+            }
+            ensure(has_room(&saved, before.sha256, after.sha256), FULL)?;
+            if retry.is_some() {
                 return self.exchange(before, after, permitted, Source::Retry);
             }
-            // A pending exchange also counts against the retention limit.
-            ensure(saved.len() < RETAINED.len(), FULL)?;
         }
         let source = download(source)?;
         // This scratch name can be a partial write from an interrupted attempt.

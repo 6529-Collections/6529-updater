@@ -210,3 +210,65 @@ fn the_same_replacement_still_reuses_its_exchange_file() {
     assert_eq!(fs::read(c.slot().join("retained-1")).unwrap(), a.bytes);
     assert_eq!(c.names().len(), 2);
 }
+
+#[test]
+fn repeated_abandoned_replacements_stay_bounded_across_confirmations() {
+    let mut live = Release::new(b"first");
+    let c = Case::new(&live);
+    let mut saved = Vec::new();
+    for id in 0..6u8 {
+        let b = Release::new(&[b'B', id]);
+        let next = Release::new(&[b'C', id]);
+        if id < 3 {
+            let path = abandoned_replacement(&c, &live, &b, &next);
+            saved.push((path, next.bytes));
+        } else {
+            c.stage(&b);
+            AppImage::open(&c.app)
+                .unwrap()
+                .install(&c.download, live.record(), b.record())
+                .unwrap();
+            assert_eq!(unconfirmed_chain(&c, &b, &[next]), 0);
+        }
+        let app = AppImage::open(&c.app).unwrap();
+        assert!(app.can_restore(b.record(), live.record()));
+        app.confirm(b.record(), live.record()).unwrap();
+        assert_eq!(fs::read(&c.app).unwrap(), b.bytes);
+        assert_eq!(c.names().len(), saved.len());
+        for (path, bytes) in &saved {
+            assert_eq!(&fs::read(path).unwrap(), bytes);
+        }
+        live = b;
+    }
+}
+
+#[test]
+fn the_last_exchange_can_resume_beside_an_abandoned_one() {
+    let a = Release::new(b"A");
+    let b = Release::new(b"B");
+    let third = Release::new(b"C");
+    let later: Vec<_> = (0..4).map(|n| Release::new(&[b'G', n])).collect();
+    let c = Case::new(&a);
+    let leftover = abandoned_replacement(&c, &a, &b, &third);
+    assert_eq!(unconfirmed_chain(&c, &b, &later[..2]), 2);
+    let slot = c.slot();
+    let malformed = slot.join("exchange-unknown-entry");
+    fs::rename(&leftover, &malformed).unwrap();
+    assert_eq!(unconfirmed_chain(&c, &later[1], &later[2..]), 0);
+    fs::rename(&malformed, &leftover).unwrap();
+    // Simulate a stop after the last candidate was staged but before the swap.
+    let pending = slot.join(format!("exchange-{}-{}", later[1].sha256, later[2].sha256));
+    fs::write(&pending, &later[2].bytes).unwrap();
+    fs::set_permissions(&pending, Permissions::from_mode(0o755)).unwrap();
+    fs::remove_file(&c.download).unwrap();
+    AppImage::open(&c.app)
+        .unwrap()
+        .install(&c.download, later[1].record(), later[2].record())
+        .unwrap();
+    assert!(!pending.exists());
+    let app = AppImage::open(&c.app).unwrap();
+    assert!(app.can_restore(later[2].record(), later[1].record()));
+    assert_eq!(fs::read(leftover).unwrap(), third.bytes);
+    assert_eq!(fs::read(slot.join("retained-3")).unwrap(), later[0].bytes);
+    assert_eq!(c.names().len(), 5);
+}
